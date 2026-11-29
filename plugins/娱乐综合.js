@@ -69,20 +69,8 @@ const PEAR_KFC = "https://api.pearapi.ai/api/kfc?type=json";
 const PARSE_CACHE_MS = 30 * 60 * 1000;
 const Store = new Bucket("entertainment-kit");
 
-// 能直接发媒体消息段（utils.chain.image/video/record/file）的平台。
-// 2.0 起适配器只认消息链，CQ 码不再被解析；段里的 http 地址由适配器经 core/media 下载/上传。
-const MEDIA_PLATFORMS = new Set([
-  "qq",
-  "qqbot", // QQ 官方机器人适配器平台 ID
-  "telegram",
-  "dingtalk",
-  "flowbot",
-  "pagermaid",
-  "clawbot",
-  "helper",
-  "web",
-]);
-
+// 媒体直接发消息段即可：平台是否支持这一类段由框架按适配器能力矩阵判断，
+// 不支持的会被自动降级成「[图片] 地址」这样的文本，插件不用再记平台白名单。
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
 const VIDEO_EXT = /\.(mp4|mov|m4v|webm|avi)(\?|$)/i;
 const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|flac|amr)(\?|$)/i;
@@ -462,31 +450,16 @@ function unescapeNewlines(text) {
 }
 
 async function sendImage(url) {
-  const platform = await currentPlatform();
-  if (MEDIA_PLATFORMS.has(platform)) {
-    // 图片段：clawbot/helper 会把 http 地址下载后上传各自通道，web 直接渲染该地址。
-    await s.reply(utils.chain.image(url));
-    return;
-  }
-  await s.reply("图片地址：" + url);
+  // 平台支持就发图片段（clawbot/helper 会下载后上传各自通道，web 直接渲染地址），
+  // 不支持由框架降级成「[图片] 地址」文本。
+  await s.reply(utils.chain.image(url));
 }
 
 async function sendVideo(url) {
-  const platform = await currentPlatform();
-  if (
-    platform === "qq" ||
-    platform === "qqbot" ||
-    platform === "clawbot" ||
-    platform === "helper"
-  ) {
-    await s.reply(utils.chain.video(url));
-    return;
-  }
-  await s.reply("视频地址：" + url);
+  await s.reply(utils.chain.video(url));
 }
 
 async function sendRecord(url, config) {
-  const platform = await currentPlatform();
   const mode = String((config && config.audioSendMode) || "auto").toLowerCase();
 
   if (mode === "link") {
@@ -499,26 +472,9 @@ async function sendRecord(url, config) {
     return;
   }
 
-  // record：语音段。qq 走 OneBot 语音，clawbot/helper 各自转成对应通道的语音或文件。
-  // （voice 只保留兼容旧配置，行为与 record 相同）
-  if (mode === "record" || mode === "voice") {
-    await s.reply(utils.chain.record(url));
-    return;
-  }
-
-  // auto：
-  //   QQ / QQ 官方机器人 / helper（微信）直接发语音条；
-  //   ClawBot 微信侧暂无语音发送能力，发 mp3 文件；
-  //   其余平台降级发链接。
-  if (platform === "qq" || platform === "qqbot" || platform === "helper") {
-    await s.reply(utils.chain.record(url));
-    return;
-  }
-  if (platform === "clawbot") {
-    await s.reply(fileSegment(url));
-    return;
-  }
-  await s.reply("音频地址：" + url);
+  // record/file/auto 都发语音段：qq 走 OneBot 语音，helper 发语音条，
+  // clawbot 侧不支持语音气泡、适配器自己转成 mp3 文件，不支持语音的平台由框架降级成链接。
+  await s.reply(utils.chain.record(url));
 }
 
 function fileSegment(url) {
