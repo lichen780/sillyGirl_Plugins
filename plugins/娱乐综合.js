@@ -71,9 +71,13 @@ const Store = new Bucket("entertainment-kit");
 
 // 媒体直接发消息段即可：平台是否支持这一类段由框架按适配器能力矩阵判断，
 // 不支持的会被自动降级成「[图片] 地址」这样的文本，插件不用再记平台白名单。
-const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp)(\?|$)/i;
-const VIDEO_EXT = /\.(mp4|mov|m4v|webm|avi)(\?|$)/i;
-const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|flac|amr)(\?|$)/i;
+// 按扩展名猜媒体类型：接口只回一个地址时，靠它决定发图片段还是视频段。
+// 只做「像不像媒体」的启发式判断，下载、限流、内容校验都由框架的媒体管线负责。
+const MEDIA_EXT = {
+  image: /\.(jpe?g|png|gif|webp|bmp|avif|heic)(\?|$)/i,
+  video: /\.(mp4|mov|m4v|webm|avi|mkv|flv|f4v|ts|m3u8)(\?|$)/i,
+  audio: /\.(mp3|wav|m4a|m4r|aac|ogg|oga|flac|amr|opus|wma)(\?|$)/i,
+};
 
 const KFC_FALLBACK = [
   "今天是疯狂星期四，V我50，我去吃肯德基。",
@@ -349,7 +353,7 @@ async function randomGirl(timeout, config) {
   const data = await requestJson(DWO_GIRL_VIDEO, {}, timeout);
   const url = pickMediaUrl(data, ["pic", "video", "video_url", "url", "mp4"], "video");
   if (!url) throw noMediaError("小姐姐视频", data);
-  if (VIDEO_EXT.test(url)) {
+  if (MEDIA_EXT.video.test(url)) {
     // 和抖音解析走同一套体积保护，避免抽到大文件把协议端拖死
     await sendVideoWithSizeGuard(url, timeout, config);
     return;
@@ -711,19 +715,17 @@ function pickMediaUrl(data, keys, kind) {
 }
 
 function matchesAnyMedia(url) {
-  return IMAGE_EXT.test(url) || VIDEO_EXT.test(url) || AUDIO_EXT.test(url);
+  return Object.values(MEDIA_EXT).some((re) => re.test(url));
 }
 
 function matchKind(url, kind) {
-  if (kind === "image") return IMAGE_EXT.test(url);
-  if (kind === "video") return VIDEO_EXT.test(url);
-  if (kind === "audio") return AUDIO_EXT.test(url);
-  return true;
+  const re = MEDIA_EXT[kind];
+  return re ? re.test(url) : true;
 }
 
 // 排除接口自身的地址（例如回显的请求 URL）
 function looksLikeApiEndpoint(url) {
-  return /\/api\//i.test(url) && !IMAGE_EXT.test(url) && !VIDEO_EXT.test(url) && !AUDIO_EXT.test(url);
+  return /\/api\//i.test(url) && !matchesAnyMedia(url);
 }
 
 function isHttpUrl(value) {
