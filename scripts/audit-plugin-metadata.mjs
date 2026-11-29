@@ -50,6 +50,13 @@ const removedSenderMethods = new Map([
   ["getContent", "getMsg"],
   ["setContent", "setMsg"],
 ]);
+// 框架 2.0 移除的 CQ 工具与旧媒体快捷方法：出现即可判定为没跟上消息链。
+const removedApis = new Map([
+  ["buildCQTag", "utils.chain.<type>(...)"],
+  ["parseCQText", "await sender.getChain()"],
+  ["utils.image", "utils.chain.image"],
+  ["utils.video", "utils.chain.video"],
+]);
 
 function parseMetadata(content, filename) {
   const meta = new Map();
@@ -101,6 +108,11 @@ for (const filename of files) {
   for (const [removed, replacement] of removedSenderMethods) {
     if (new RegExp("\\." + removed + "\\s*\\(").test(content)) {
       errors.push(filename + ": removed Sender API " + removed + "(); use " + replacement + "()");
+    }
+  }
+  for (const [removed, replacement] of removedApis) {
+    if (new RegExp("\\b" + removed.replace(".", "\\.") + "\\s*\\(").test(content)) {
+      errors.push(filename + ": removed API " + removed + "(); use " + replacement);
     }
   }
   if (/\benable\s*:\s*plugin\.Form\.boolean\s*\(/.test(content)) {

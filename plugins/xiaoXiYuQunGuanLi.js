@@ -2,7 +2,7 @@
 // [name: xiaoXiYuQunGuanLi]
 // [desc: 合并 Python 的人工通知、消息推送、QQ关联、手机号撤回和 Vorto 入群验证，直接使用 Sender/Adapter/Bucket 导出]
 // [author: sillyGirl]
-// [version: v1.0.0]
+// [version: v1.0.1]
 // [rule: ^(人工|售后|QQ关联|qq关联)$|^回复\s+([a-fA-F0-9]{8})\s+([\s\S]+)$|^推送\s+(\w+)\s+(\S+)\s+([\s\S]+)$|^1[3-9]\d{9}$]
 // [status: true]
 // [admin: false]

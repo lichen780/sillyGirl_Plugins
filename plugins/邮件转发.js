@@ -1,12 +1,17 @@
 // [title: 邮件转发]
 // [name: 邮件转发]
 // [desc: 通过 IMAP 拉取当天邮件，按自定义消息模板转发「标题 / 接收时间 / 发件人 / 正文摘要 / 附件」，模板用 [@邮件标题] 这类占位符；按接收时间判断今天；关键词可匹配标题、正文、发件人（别名和邮箱）；只有精确「读取邮箱测试」走测试模式；手动和 Pro 定时任务触发口令通用]
-// [version: v1.3]
 // [author: 黎尘]
-// [class: 工具]
+// [version: v1.4.0]
 // [rule: raw ^(读取邮箱|读取邮箱测试)$]
 // [status: true]
-// [depe: ["imapflow", "mailparser"]]
+// [admin: false]
+// [public: true]
+// [priority: 0]
+// [class: 工具]
+// [icon: https://api.iconify.design/lucide:bot.svg]
+// [origin: 自定义]
+// [depe: ["imapflow","mailparser"]]
 
 "use strict";
 
