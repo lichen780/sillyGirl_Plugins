@@ -14,7 +14,7 @@
 // [depe: ["./vortoUtils.js"]]
 
 const { randomBytes } = require("crypto");
-const { Bucket, plugin, sender: s } = require("sillygirl");
+const { Bucket, plugin, sender: s, utils } = require("sillygirl");
 const vorto = require("./vortoUtils");
 
 const form = new plugin.Form({
@@ -211,7 +211,10 @@ async function adjustCash(userKey, amount) {
 
 async function rechargeLegacy(uid, cfg) {
   if (!cfg.wx_qr_url) return s.reply("请先配置微信赞赏码 URL");
-  await s.reply(`请在2分钟内完成打赏，回复 q 退出\n${require("sillygirl").utils.image(cfg.wx_qr_url)}`);
+  await s.reply([
+    utils.chain.text("请在2分钟内完成打赏，回复 q 退出\n"),
+    utils.chain.image(cfg.wx_qr_url),
+  ]);
   const payment = await vorto.waitPaymentEvent(s, 0, 120000);
   if (!payment?.paid || Number(payment.money) <= 0) return s.reply(payment?.cancelled ? "已退出" : "支付等待超时");
   const store = await legacyBalanceStore();

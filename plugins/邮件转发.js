@@ -18,7 +18,7 @@ const { spawn } = require("child_process");
 const { ImapFlow } = require("imapflow");
 const { simpleParser } = require("mailparser");
 
-const { sender: s, Bucket, plugin, Adapter } = require("sillygirl");
+const { sender: s, Bucket, plugin, Adapter, utils } = require("sillygirl");
 
 // 去重 / 初始化状态：一个插件一个桶
 const store = Bucket("邮件转发");
@@ -334,17 +334,6 @@ function splitText(text, size) {
   return chunks.filter((item) => item.trim() !== "");
 }
 
-// CQ 码参数里逗号 / 方括号 / 换行都会截断参数，按 CQHTTP 约定转成实体，
-// 这样文件名原样保留（适配器侧会把这些实体还原）
-function escapeCQ(value) {
-  return String(value === undefined || value === null ? "" : value)
-    .replace(/[\r\n]+/g, " ")
-    .replace(/&/g, "&amp;")
-    .replace(/\[/g, "&#91;")
-    .replace(/\]/g, "&#93;")
-    .replace(/,/g, "&#44;");
-}
-
 function safeFileName(name, index) {
   const fallback = `attachment-${index + 1}.bin`;
   const raw = str(name) || fallback;
@@ -571,16 +560,24 @@ function saveAttachments(cfg, attachments) {
   return result;
 }
 
-// 本地路径 -> [CQ:file,file=...]；配置了公网前缀 -> url= 形式
-function cqAttachment(cfg, item) {
-  const name = escapeCQ(item.name);
+// 附件地址：配置了公网前缀用 URL，否则用本地绝对路径（适配器经 core/media 直接读文件）。
+function attachmentRef(cfg, item) {
   if (cfg.publicBaseUrl) {
-    const url = `${cfg.publicBaseUrl}/${encodeURIComponent(path.basename(item.path))}`;
-    if (/^image\//i.test(item.contentType)) return `[CQ:image,url=${escapeCQ(url)}]`;
-    return `[CQ:file,url=${escapeCQ(url)},name=${name}]`;
+    return `${cfg.publicBaseUrl}/${encodeURIComponent(path.basename(item.path))}`;
   }
-  const file = escapeCQ(String(item.path).replace(/\\/g, "/"));
-  return `[CQ:file,file=${file},name=${name}]`;
+  return String(item.path).replace(/\\/g, "/");
+}
+
+// 能发消息段的通道：图片段 / 文件段，由适配器统一走 core/media 下载或读文件。
+function attachmentSegment(cfg, item) {
+  const ref = attachmentRef(cfg, item);
+  if (/^image\//i.test(item.contentType)) return utils.chain.image(ref);
+  return utils.chain.file(ref, item.name);
+}
+
+// 只能发纯文本的通道（pushAdmin 批量推送）：退化成「文件名 + 地址」，不再输出 CQ 码。
+function attachmentText(cfg, item) {
+  return `📎 ${item.name}：${attachmentRef(cfg, item)}`;
 }
 
 function attachDirOf(cfg) {
@@ -717,6 +714,8 @@ function groupAllowed(cfg, platform, chatId) {
 
 function createChatDeliver(cfg) {
   return {
+    // 直接回当前会话，可以发消息段（图片/文件真发出去）
+    chain: true,
     async send(text) {
       return sendChunked(text, cfg.chunk, (chunk) => s.reply(chunk));
     },
@@ -831,6 +830,9 @@ function createCronDeliver(cfg, target) {
     return pushContent(cfg, text);
   };
   return {
+    // 有明确的定时接收人时走 s.reply，可以发消息段；
+    // 否则走 pushAdmin / 群推送，只吃得下纯文本。
+    chain: hasTarget,
     async send(text) {
       return sendChunked(text, cfg.chunk, push);
     },
@@ -864,27 +866,31 @@ function buildMail(parsed, cfg, attachments, receivedAt) {
   };
 }
 
-// 附件 CQ 码按条分批：一条消息最多 8 个码，长度也不超过「单条消息最大字符数」，
-// 免得附件一多整条消息被平台截断
+// 附件按条分批：一条消息最多 8 个附件，长度也不超过「单条消息最大字符数」，
+// 免得附件一多整条消息被平台截断。deliver.chain 为真时发消息段，否则发纯文本。
 async function sendAttachments(cfg, mail, deliver) {
+  const useChain = deliver.chain === true;
   const blocks = [];
   let current = [];
   let size = 0;
   for (const item of mail.attachments) {
-    const code = cqAttachment(cfg, item);
-    if (current.length && (current.length >= 8 || size + code.length > cfg.chunk)) {
-      blocks.push(current.join("\n"));
+    const piece = useChain ? attachmentSegment(cfg, item) : attachmentText(cfg, item);
+    // 段的长度按固定估值算，避免把每个段的 JSON 都序列化一遍
+    const weight = useChain ? 80 : piece.length + 1;
+    if (current.length && (current.length >= 8 || size + weight > cfg.chunk)) {
+      blocks.push(current);
       current = [];
       size = 0;
     }
-    current.push(code);
-    size += code.length + 1;
+    current.push(piece);
+    size += weight;
   }
-  if (current.length) blocks.push(current.join("\n"));
+  if (current.length) blocks.push(current);
 
   let ok = true;
   for (const block of blocks) {
-    const sent = await deliver.sendBlock(block);
+    const payload = useChain ? block : block.join("\n");
+    const sent = await deliver.sendBlock(payload);
     if (!sent) ok = false;
   }
   return ok;

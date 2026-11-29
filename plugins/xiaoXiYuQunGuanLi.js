@@ -132,19 +132,20 @@ async function verifyJoin(event, cfg) {
       .filter(Boolean),
   );
   if (!groups.has(groupId)) return;
-  const at = utils.buildCQTag("at", { qq: userId });
-  if (cfg.disable_math === true) return s.reply(`${at}\n${cfg.welcome}`);
+  // 2.0 起 CQ 码不再被解析：@ 用链段拼，不能再拼成 [CQ:at,qq=...] 字符串。
+  const replyAt = (text) => s.reply([utils.chain.at(userId), utils.chain.text("\n" + text)]);
+  if (cfg.disable_math === true) return replyAt(cfg.welcome);
   const left = Math.floor(Math.random() * 100);
   const right = Math.floor(Math.random() * 100);
-  await s.reply(`${at}\n请在 90 秒内回答：${left}+${right}=?`);
+  await replyAt(`请在 90 秒内回答：${left}+${right}=?`);
   const answer = await s.listen({
     rules: ["raw ^([+-]?\\d+)$"],
     timeout: 90000,
     allow_users: [userId],
     allow_groups: [groupId],
   });
-  if (answer && Number(await answer.param(1)) === left + right) return s.reply(`${at}\n${cfg.welcome}`);
-  await s.reply(`${at}\n${cfg.reject}`);
+  if (answer && Number(await answer.param(1)) === left + right) return replyAt(cfg.welcome);
+  await replyAt(cfg.reject);
   return s.doAction({ action: "set_group_kick", group_id: groupId, user_id: userId, reject_add_request: false });
 }
 

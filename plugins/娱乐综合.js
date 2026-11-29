@@ -15,7 +15,7 @@
 
 
 
-const { sender: s, plugin, Bucket } = require("sillygirl");
+const { sender: s, plugin, Bucket, utils } = require("sillygirl");
 
 const http = require("http");
 const https = require("https");
@@ -24,7 +24,7 @@ const { URL } = require("url");
 const Config = new plugin.Form({
   audioSendMode: plugin.Form.select([
     { value: "auto", label: "自动：QQ/QQ群/helper(微信) 发语音条，其他平台发文件或链接" },
-    { value: "record", label: "强制语音条（QQ 走 CQ，helper 转微信语音，超过 60 秒截取）" },
+    { value: "record", label: "强制语音条（QQ/QQ群走语音段，helper 转微信语音，超过 60 秒截取）" },
     { value: "file", label: "一律发 mp3 文件" },
     { value: "link", label: "只发音频链接" },
   ])
@@ -69,9 +69,9 @@ const PEAR_KFC = "https://api.pearapi.ai/api/kfc?type=json";
 const PARSE_CACHE_MS = 30 * 60 * 1000;
 const Store = new Bucket("entertainment-kit");
 
-// 支持 [CQ:image,...] 的平台；web 端只认 file= 参数。
-// helper 是新增的微信通道：适配器会把 CQ 码拆成媒体条目交给 helper 插件下载发送。
-const CQ_PLATFORMS = new Set([
+// 能直接发媒体消息段（utils.chain.image/video/record/file）的平台。
+// 2.0 起适配器只认消息链，CQ 码不再被解析；段里的 http 地址由适配器经 core/media 下载/上传。
+const MEDIA_PLATFORMS = new Set([
   "qq",
   "qqbot", // QQ 官方机器人适配器平台 ID
   "telegram",
@@ -463,14 +463,9 @@ function unescapeNewlines(text) {
 
 async function sendImage(url) {
   const platform = await currentPlatform();
-  if (platform === "web") {
-    await s.reply(buildCQ("image", "file", url));
-    return;
-  }
-  if (CQ_PLATFORMS.has(platform)) {
-    // helper 通道同样发 CQ:image，适配器会拆出媒体条目交给 helper 插件下载后用
-    // ctx.send_image 发出；不要在这里改成纯链接，否则微信侧收不到图。
-    await s.reply(buildCQ("image", "url", url));
+  if (MEDIA_PLATFORMS.has(platform)) {
+    // 图片段：clawbot/helper 会把 http 地址下载后上传各自通道，web 直接渲染该地址。
+    await s.reply(utils.chain.image(url));
     return;
   }
   await s.reply("图片地址：" + url);
@@ -484,7 +479,7 @@ async function sendVideo(url) {
     platform === "clawbot" ||
     platform === "helper"
   ) {
-    await s.reply(buildCQ("video", "file", url));
+    await s.reply(utils.chain.video(url));
     return;
   }
   await s.reply("视频地址：" + url);
@@ -500,15 +495,14 @@ async function sendRecord(url, config) {
   }
 
   if (mode === "file") {
-    await s.reply(buildFileTag(url));
+    await s.reply(fileSegment(url));
     return;
   }
 
-  // record/voice：CQ 语音条。helper 适配器会把 record 拆成 voice 段，
-  // 插件转成 SILK/WAV 后走 ctx.send_voice；转码失败会自动退回 mp3 文件。
-  // （voice 只保留兼容旧配置，helper 上行为与 record 相同）
+  // record：语音段。qq 走 OneBot 语音，clawbot/helper 各自转成对应通道的语音或文件。
+  // （voice 只保留兼容旧配置，行为与 record 相同）
   if (mode === "record" || mode === "voice") {
-    await s.reply(buildCQ("record", "file", url));
+    await s.reply(utils.chain.record(url));
     return;
   }
 
@@ -517,18 +511,18 @@ async function sendRecord(url, config) {
   //   ClawBot 微信侧暂无语音发送能力，发 mp3 文件；
   //   其余平台降级发链接。
   if (platform === "qq" || platform === "qqbot" || platform === "helper") {
-    await s.reply(buildCQ("record", "file", url));
+    await s.reply(utils.chain.record(url));
     return;
   }
   if (platform === "clawbot") {
-    await s.reply(buildFileTag(url));
+    await s.reply(fileSegment(url));
     return;
   }
   await s.reply("音频地址：" + url);
 }
 
-function buildFileTag(url) {
-  return buildCQ("file", "file", url, { name: audioName(url) });
+function fileSegment(url) {
+  return utils.chain.file(url, audioName(url));
 }
 
 function audioName(url) {
@@ -630,26 +624,6 @@ async function currentPlatform() {
   } catch (_) {
     return "";
   }
-}
-
-function buildCQ(type, key, value, extra) {
-  let tag = `[CQ:${type},${key}=${escapeCQValue(value)}`;
-  if (extra && typeof extra === "object") {
-    for (const [name, item] of Object.entries(extra)) {
-      tag += `,${name}=${escapeCQValue(item)}`;
-    }
-  }
-  return tag + "]";
-}
-
-// CQ 码特殊字符转义，避免 URL 里的 & , [ ] 截断标签
-function escapeCQValue(value) {
-  return String(value == null ? "" : value)
-    .replace(/&/g, "&amp;")
-    .replace(/\[/g, "&#91;")
-    .replace(/\]/g, "&#93;")
-    .replace(/,/g, "&#44;")
-    .replace(/\r?\n/g, "");
 }
 
 function normalizeTimeout(value) {
