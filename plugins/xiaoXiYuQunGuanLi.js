@@ -2,7 +2,7 @@
 // [name: xiaoXiYuQunGuanLi]
 // [desc: 合并 Python 的人工通知、消息推送、QQ关联、手机号撤回和 Vorto 入群验证，直接使用 Sender/Adapter/Bucket 导出]
 // [author: sillyGirl]
-// [version: v1.0.1]
+// [version: v1.0.2]
 // [rule: ^(人工|售后|QQ关联|qq关联)$|^回复\s+([a-fA-F0-9]{8})\s+([\s\S]+)$|^推送\s+(\w+)\s+(\S+)\s+([\s\S]+)$|^1[3-9]\d{9}$]
 // [status: true]
 // [admin: false]
@@ -13,7 +13,7 @@
 // [origin: backup/bc_qq手机号撤回_v1.0.0_By.241793.py;backup/QQ关联_v1.0.2_By.chuan.py;backup/Vorto群管理_v1.0_By.rujingxianghai.py;backup/人工通知_v1.0.3_By.sky2022.py;backup/消息推送_v1.6.3_By.chuan.py]
 // [depe: []]
 
-const { Adapter, Bucket, plugin, sender: s, utils } = require("sillygirl");
+const { Adapter, Bucket, plugin, sender: s } = require("sillygirl");
 
 const form = new plugin.Form({
   verify_groups: plugin.Form.string().title("开启入群验证的群号").description("逗号分隔").default(""),
@@ -133,7 +133,7 @@ async function verifyJoin(event, cfg) {
   );
   if (!groups.has(groupId)) return;
   // 2.0 起 CQ 码不再被解析：@ 用链段拼，不能再拼成 [CQ:at,qq=...] 字符串。
-  const replyAt = (text) => s.reply([utils.chain.at(userId), utils.chain.text("\n" + text)]);
+  const replyAt = (text) => s.replyChain({ segments: [s.at(userId), s.text("\n" + text)] });
   if (cfg.disable_math === true) return replyAt(cfg.welcome);
   const left = Math.floor(Math.random() * 100);
   const right = Math.floor(Math.random() * 100);

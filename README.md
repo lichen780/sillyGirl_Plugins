@@ -45,7 +45,7 @@ Action 会在提交插件后扫描静态 `require` / `import` 并回写 `[depe: 
 
 - NodeJS/Python 插件优先使用 SillyGirl 内联函数：`sender`、`Bucket`、`plugin.Form`、`user.Form`、`user`、`container`、`utils`；新增代码不要再封装重复运行时。
 - Sender 消息 API：正文用 `getMsg()` / `setMsg(content)`，消息 ID 用 `getMsgId()`，入站媒体用 `await sender.getChain()` 取消息段数组；仓库审计会拦截已经移除的旧方法（`getContext`、`getContent` 等）。
-- 出站媒体一律用消息链：`s.reply([utils.chain.text("说明"), utils.chain.image(url)])`；只发一个媒体段时也可以直接 `s.reply(utils.chain.image(url))`。
+- 出站媒体一律用消息链：`await s.replyChain({ segments: [s.text("说明"), s.image(url)] })`；只发一个媒体段时传 `{ segments: [s.image(url)] }`。语音/视频/文件没有快捷方法，使用 `{ type: "voice" | "video" | "file", url, file? }` 段。
 - 框架 2.0 不再解析 CQ 码：`[CQ:image,url=...]` 会被原样当文本发出去；`utils.buildCQTag`、`utils.parseCQText`、`utils.image`、`utils.video` 已移除，审计会拦。QQ 的 OneBot CQ 只在适配器内部互转，插件无感。
 - 平台支不支持某种媒体段由框架按适配器能力矩阵判断，不支持的类型会自动降级成 `[图片] 地址` 这样的文本；插件不要自己维护平台白名单，直接发段即可。
 - 公共逻辑模块必须是同目录平铺的 `.js` 文件并声明 `[module: true]`；调用方必须在 `[depe]` 中填写完整的 `./模块名.js`，不能使用 `.cjs`、`../`、嵌套目录或跨发布者路径。
@@ -101,6 +101,6 @@ npm run verify       # 提交前完整检查
 
 ## 兼容差异
 
-SillyGirl 使用 `sender.pushAdmin(content, options)` 推送管理员；它只收字符串，消息链和附件发不出去，需要在推送里带附件时改用 `sender.reply([...])` 并显式指定接收人。定时任务也可以继续使用 `sender.reply()`，实际投递目标取决于任务 Sender 的平台和接收人配置。
+SillyGirl 使用 `sender.pushAdmin(content, options)` 推送管理员；它只收字符串，消息链和附件发不出去，需要在推送里带附件时改用 `sender.replyChain({ segments: [...] })` 并显式指定接收人。定时任务也可以继续使用 `sender.reply()`，实际投递目标取决于任务 Sender 的平台和接收人配置。
 
-插件配置统一使用 `new plugin.Form({...})`；Home 普通用户参数使用 `new user.Form({...})`。用户表单可通过 `required/match/err` 校验、通过 `multiple/keyBy` 处理多次提交，插件使用 `user.getUserList({ withRecords: true })` 或 `user.getUser(...)` 读取当前插件的数据。
+插件配置统一使用 `new plugin.Form({...})`；Home 普通用户参数使用 `new user.Form({...})`。字段联动使用 `.visible((form) => form.mode === "manual")`，不要再调用已移除的 `.visibleWhen(...)`。用户表单可通过 `required/match/err` 校验、通过 `multiple/keyBy` 处理多次提交，插件使用 `user.getUserList({ withRecords: true })` 或 `user.getUser(...)` 读取当前插件的数据。

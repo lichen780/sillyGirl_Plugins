@@ -2,7 +2,7 @@
 // [name: 邮件转发]
 // [desc: 通过 IMAP 拉取当天邮件，按自定义消息模板转发「标题 / 接收时间 / 发件人 / 正文摘要 / 附件」，模板用 [@邮件标题] 这类占位符；按接收时间判断今天；关键词可匹配标题、正文、发件人（别名和邮箱）；只有精确「读取邮箱测试」走测试模式；手动和 Pro 定时任务触发口令通用]
 // [author: 黎尘]
-// [version: v1.4.0]
+// [version: v1.4.1]
 // [rule: raw ^(读取邮箱|读取邮箱测试)$]
 // [status: true]
 // [admin: false]
@@ -23,7 +23,7 @@ const { spawn } = require("child_process");
 const { ImapFlow } = require("imapflow");
 const { simpleParser } = require("mailparser");
 
-const { sender: s, Bucket, plugin, Adapter, utils } = require("sillygirl");
+const { sender: s, Bucket, plugin, Adapter } = require("sillygirl");
 
 // 去重 / 初始化状态：一个插件一个桶
 const store = Bucket("邮件转发");
@@ -34,10 +34,7 @@ const config = new plugin.Form({
     .title("IMAP 服务器")
     .description("例如 imap.qq.com、imap.163.com、imap.gmail.com")
     .default(""),
-  imapPort: plugin.Form.integer()
-    .title("IMAP 端口")
-    .description("SSL 一般为 993，STARTTLS 一般为 143")
-    .default(993),
+  imapPort: plugin.Form.integer().title("IMAP 端口").description("SSL 一般为 993，STARTTLS 一般为 143").default(993),
   imapSecure: plugin.Form.boolean().title("使用 SSL").default(true),
   imapUser: plugin.Form.string().title("邮箱账号").default(""),
   imapPass: plugin.Form.string()
@@ -45,13 +42,8 @@ const config = new plugin.Form({
     .description("QQ / 163 等邮箱必须填「授权码」，不是登录密码")
     .format("password")
     .default(""),
-  mailbox: plugin.Form.string()
-    .title("邮件文件夹")
-    .description("一般是 INBOX")
-    .default("INBOX"),
-  markSeen: plugin.Form.boolean()
-    .title("转发后标记为已读")
-    .default(true),
+  mailbox: plugin.Form.string().title("邮件文件夹").description("一般是 INBOX").default("INBOX"),
+  markSeen: plugin.Form.boolean().title("转发后标记为已读").default(true),
   subjectKeyword: plugin.Form.string()
     .title("关键词过滤")
     .description(
@@ -198,7 +190,10 @@ function parseEntries(value) {
     let platform = "";
     const hash = text.lastIndexOf("#");
     if (hash > 0) {
-      const tail = text.slice(hash + 1).trim().toLowerCase();
+      const tail = text
+        .slice(hash + 1)
+        .trim()
+        .toLowerCase();
       if (/^[a-z][a-z0-9_-]*$/.test(tail)) {
         platform = tail;
         text = text.slice(0, hash).trim();
@@ -385,8 +380,7 @@ async function loadConfig() {
     subjectKeywords: parseList(values.subjectKeyword).map((item) => item.toLowerCase()),
     fromAllow: parseList(values.fromAllow).map((item) => item.toLowerCase()),
     maxBody: clamp(number(values.maxBodyChars, 50), 10, 20000),
-    messageTemplate: str(values.messageTemplate) ||
-      "邮件标题：[@邮件标题]\n发件人：[@发件人]\n邮件内容：[@邮件内容]",
+    messageTemplate: str(values.messageTemplate) || "邮件标题：[@邮件标题]\n发件人：[@发件人]\n邮件内容：[@邮件内容]",
     showAttachments: boolean(values.showAttachments, true),
     chunk: clamp(number(values.chunkSize, 1200), 200, 4000),
     maxAttachMB: clamp(number(values.maxAttachMB, 10), 1, 100),
@@ -473,7 +467,9 @@ function seenTimestamp(value) {
     const stamp = Number(value["转发时间"] ?? value.t ?? value.time ?? 0);
     return Number.isFinite(stamp) ? stamp : 0;
   }
-  const text = String(value ?? "").trim().replace(/^d:/, "");
+  const text = String(value ?? "")
+    .trim()
+    .replace(/^d:/, "");
   const stamp = Number(text.split("|")[0]);
   return Number.isFinite(stamp) ? stamp : 0;
 }
@@ -502,9 +498,7 @@ async function pruneStore(cfg) {
 // ---------------------------------------------------------------------------
 
 function resolveAttachDir(cfg) {
-  const dir = path.isAbsolute(cfg.attachDir)
-    ? cfg.attachDir
-    : path.join(process.cwd(), cfg.attachDir);
+  const dir = path.isAbsolute(cfg.attachDir) ? cfg.attachDir : path.join(process.cwd(), cfg.attachDir);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -544,7 +538,9 @@ function saveAttachments(cfg, attachments) {
     }
     if (content.length > maxBytes) {
       result.skipped += 1;
-      console.warn(`附件 ${str(item.filename) || i + 1} 大小 ${formatBytes(content.length)} 超过 ${cfg.maxAttachMB}MB，已跳过`);
+      console.warn(
+        `附件 ${str(item.filename) || i + 1} 大小 ${formatBytes(content.length)} 超过 ${cfg.maxAttachMB}MB，已跳过`,
+      );
       continue;
     }
     const name = safeFileName(item.filename, i);
@@ -576,8 +572,8 @@ function attachmentRef(cfg, item) {
 // 能发消息段的通道：图片段 / 文件段，由适配器统一走 core/media 下载或读文件。
 function attachmentSegment(cfg, item) {
   const ref = attachmentRef(cfg, item);
-  if (/^image\//i.test(item.contentType)) return utils.chain.image(ref);
-  return utils.chain.file(ref, item.name);
+  if (/^image\//i.test(item.contentType)) return { type: "image", url: ref };
+  return { type: "file", url: ref, file: ref, name: item.name };
 }
 
 // 只能发纯文本的通道（pushAdmin 批量推送）：退化成「文件名 + 地址」，不再输出 CQ 码。
@@ -586,9 +582,7 @@ function attachmentText(cfg, item) {
 }
 
 function attachDirOf(cfg) {
-  return path.isAbsolute(cfg.attachDir)
-    ? cfg.attachDir
-    : path.join(process.cwd(), cfg.attachDir);
+  return path.isAbsolute(cfg.attachDir) ? cfg.attachDir : path.join(process.cwd(), cfg.attachDir);
 }
 
 // 直接清空附件保存目录里的全部文件（保留目录本身，不递归删子目录）。
@@ -712,9 +706,7 @@ function groupAllowed(cfg, platform, chatId) {
   const list = cfg.allowGroups || [];
   if (!list.length) return false; // 留空 = 所有群都拒绝（失败关闭）
   const plt = str(platform).toLowerCase();
-  return list.some(
-    (item) => item.id === id && (!item.platform || !plt || item.platform === plt),
-  );
+  return list.some((item) => item.id === id && (!item.platform || !plt || item.platform === plt));
 }
 
 function createChatDeliver(cfg) {
@@ -726,7 +718,8 @@ function createChatDeliver(cfg) {
     },
     async sendBlock(text) {
       try {
-        await s.reply(text);
+        if (Array.isArray(text)) await s.replyChain({ segments: text });
+        else await s.reply(text);
         return true;
       } catch (error) {
         console.error(`发送附件消息失败：${errText(error)}`);
@@ -786,8 +779,7 @@ async function pushContent(cfg, text) {
     const platform = item.platform;
     // 群/私聊判不出来时：白名单里登记过的按群处理，否则按私聊
     const isChat =
-      item.role === "chat" ||
-      (item.role !== "user" && Boolean(platform) && groupAllowed(cfg, platform, item.id));
+      item.role === "chat" || (item.role !== "user" && Boolean(platform) && groupAllowed(cfg, platform, item.id));
 
     if (isChat) {
       if (!platform) {
@@ -825,7 +817,8 @@ function createCronDeliver(cfg, target) {
   const push = async (text) => {
     if (hasTarget) {
       try {
-        await s.reply(text);
+        if (Array.isArray(text)) await s.replyChain({ segments: text });
+        else await s.reply(text);
         return true;
       } catch (error) {
         console.error(`推送给定时接收人失败：${errText(error)}`);
@@ -1038,10 +1031,7 @@ async function runForward(cfg, deliver, options = {}) {
 
       const subject = cleanSubject(parsed.subject);
       const from = formatFrom(parsed.from) || formatFrom(peek.envelope.from);
-      if (
-        !matchKeywords(cfg, subject, bodyText(parsed), from) ||
-        !matchFrom(cfg, from)
-      ) {
+      if (!matchKeywords(cfg, subject, bodyText(parsed), from) || !matchFrom(cfg, from)) {
         summary.filtered += 1;
         continue;
       }
@@ -1063,8 +1053,10 @@ async function runForward(cfg, deliver, options = {}) {
       const attachments = cfg.showAttachments
         ? saveAttachments(cfg, parsed.attachments)
         : { saved: [], skipped: 0, inline: 0 };
-      if (attachments.inline) console.log(`邮件「${cleanSubject(parsed.subject)}」跳过 ${attachments.inline} 个内嵌图片`);
-      if (attachments.skipped) console.warn(`邮件「${cleanSubject(parsed.subject)}」有 ${attachments.skipped} 个附件超限或为空，已跳过`);
+      if (attachments.inline)
+        console.log(`邮件「${cleanSubject(parsed.subject)}」跳过 ${attachments.inline} 个内嵌图片`);
+      if (attachments.skipped)
+        console.warn(`邮件「${cleanSubject(parsed.subject)}」有 ${attachments.skipped} 个附件超限或为空，已跳过`);
       const mail = buildMail(parsed, cfg, attachments, item.receivedAt);
 
       // 正常模式先占位再发送，降低关键词触发与定时任务重复转发概率；
@@ -1134,8 +1126,7 @@ async function detectRun() {
   const userName = str(await s.getUserName());
   const chatId = str(await s.getChatId());
   const userId = str(await s.getUserId());
-  const cronLike =
-    platform === "task" || platform === "*" || (platform !== "web" && !msgId && !userName);
+  const cronLike = platform === "task" || platform === "*" || (platform !== "web" && !msgId && !userName);
   return { platform, msgId, chatId, userId, cronLike };
 }
 
@@ -1173,9 +1164,7 @@ function isTodayMail(value) {
   if (!date || Number.isNaN(date.getTime())) return true; // 取不到接收时间时不误删
   const now = new Date();
   return (
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
+    date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()
   );
 }
 
@@ -1227,9 +1216,7 @@ async function main() {
     // 手动触发和定时任务触发都走这里；不再拦截未登记的口令
     const command = await currentCommand();
     testMode = command === TEST_COMMAND;
-    console.log(
-      `${cron ? "定时任务" : "手动"}口令：${JSON.stringify(command)}（test=${testMode}）`,
-    );
+    console.log(`${cron ? "定时任务" : "手动"}口令：${JSON.stringify(command)}（test=${testMode}）`);
 
     if (cron) {
       await pruneStore(cfg).catch((error) => console.error(`清理去重记录失败：${errText(error)}`));

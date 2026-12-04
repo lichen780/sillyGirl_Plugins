@@ -2,7 +2,7 @@
 // [name: jiFenKaMi]
 // [desc: 合并 Python 的卡密系统、充值插件、支付接管和收款助手，共用 dd_sign_points 等兼容数据桶]
 // [author: sillyGirl]
-// [version: v1.0.1]
+// [version: v1.0.2]
 // [rule: ^(签到|积分查询|查询积分|积分明细|充值积分|积分充值|充值|充币|我要充值|充余额|查余额|收款助手|绑定账号|查询到期|续费账号|卡密列表)$|^(DD_|R_|KMXT_).+$|^生成卡密\s+(\d+)(?:\s+(\d+))?(?:\s+(\d+))?$|^调整积分\s+(\S+)\s+([+-]?\d+)$|^调整收款助手余额\s+(\S+)\s+([+-]?\d+(?:\.\d+)?)$]
 // [status: true]
 // [admin: false]
@@ -14,7 +14,7 @@
 // [depe: ["./vortoUtils.js"]]
 
 const { randomBytes } = require("crypto");
-const { Bucket, plugin, sender: s, utils } = require("sillygirl");
+const { Bucket, plugin, sender: s } = require("sillygirl");
 const vorto = require("./vortoUtils");
 
 const form = new plugin.Form({
@@ -211,10 +211,9 @@ async function adjustCash(userKey, amount) {
 
 async function rechargeLegacy(uid, cfg) {
   if (!cfg.wx_qr_url) return s.reply("请先配置微信赞赏码 URL");
-  await s.reply([
-    utils.chain.text("请在2分钟内完成打赏，回复 q 退出\n"),
-    utils.chain.image(cfg.wx_qr_url),
-  ]);
+  await s.replyChain({
+    segments: [s.text("请在2分钟内完成打赏，回复 q 退出\n"), s.image(cfg.wx_qr_url)],
+  });
   const payment = await vorto.waitPaymentEvent(s, 0, 120000);
   if (!payment?.paid || Number(payment.money) <= 0) return s.reply(payment?.cancelled ? "已退出" : "支付等待超时");
   const store = await legacyBalanceStore();

@@ -2,7 +2,7 @@
 // [name: 娱乐综合]
 // [desc: 随机小姐姐视频、白丝/黑丝图片、唱一首（歌词+音频）、疯狂星期四文案、短视频/抖音解析]
 // [author: 黎尘]
-// [version: v1.3.0]
+// [version: v1.3.1]
 // [rule: raw ^(?:/)?(?:随机小姐姐|随机白丝|随机黑丝|唱一首|疯狂星期四)$|^(?:/)?(?:抖音|视频)解析[\s\S]*v\.douyin\.com/[A-Za-z0-9_-]+]
 // [status: true]
 // [admin: false]
@@ -13,9 +13,7 @@
 // [origin: 自定义]
 // [depe: []]
 
-
-
-const { sender: s, plugin, Bucket, utils } = require("sillygirl");
+const { sender: s, plugin, Bucket } = require("sillygirl");
 
 const http = require("http");
 const https = require("https");
@@ -456,11 +454,12 @@ function unescapeNewlines(text) {
 async function sendImage(url) {
   // 平台支持就发图片段（clawbot/helper 会下载后上传各自通道，web 直接渲染地址），
   // 不支持由框架降级成「[图片] 地址」文本。
-  await s.reply(utils.chain.image(url));
+  await s.replyChain({ segments: [s.image(url)] });
 }
 
 async function sendVideo(url) {
-  await s.reply(utils.chain.video(url));
+  const ref = String(url == null ? "" : url);
+  await s.replyChain({ segments: [{ type: "video", url: ref, file: ref }] });
 }
 
 async function sendRecord(url, config) {
@@ -472,17 +471,21 @@ async function sendRecord(url, config) {
   }
 
   if (mode === "file") {
-    await s.reply(fileSegment(url));
+    await s.replyChain({ segments: [fileSegment(url)] });
     return;
   }
 
   // record/file/auto 都发语音段：qq 走 OneBot 语音，helper 发语音条，
   // clawbot 侧不支持语音气泡、适配器自己转成 mp3 文件，不支持语音的平台由框架降级成链接。
-  await s.reply(utils.chain.record(url));
+  const ref = String(url == null ? "" : url);
+  await s.replyChain({
+    segments: [{ type: "voice", url: ref, file: ref }],
+  });
 }
 
 function fileSegment(url) {
-  return utils.chain.file(url, audioName(url));
+  const ref = String(url == null ? "" : url);
+  return { type: "file", url: ref, file: ref, name: audioName(url) };
 }
 
 function audioName(url) {
@@ -504,7 +507,10 @@ function parseGroupEntries(value) {
     let platform = "";
     const hash = text.lastIndexOf("#");
     if (hash > 0) {
-      const tail = text.slice(hash + 1).trim().toLowerCase();
+      const tail = text
+        .slice(hash + 1)
+        .trim()
+        .toLowerCase();
       if (/^[a-z][a-z0-9_-]*$/.test(tail)) {
         platform = tail;
         text = text.slice(0, hash).trim();
@@ -532,7 +538,11 @@ function groupAllowedByList(list, platform, chatId) {
 
 function truthyConfig(value) {
   if (value === true) return true;
-  return ["true", "1", "yes", "on"].includes(String(value == null ? "" : value).trim().toLowerCase());
+  return ["true", "1", "yes", "on"].includes(
+    String(value == null ? "" : value)
+      .trim()
+      .toLowerCase(),
+  );
 }
 
 async function isAdminSafe() {
